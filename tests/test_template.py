@@ -229,6 +229,15 @@ def test_generated_project_builds_and_synths(cookies):
     """The real check. Requires network, node, and the cdk CLI; opt in with -m slow."""
     project = cookies.bake(extra_context={"project_name": "Geo Locator"}).project_path
 
-    for command in (["task", "install"], ["task", "lint"], ["task", "build"]):
+    # Linting and building only share the install, which Task runs once for both.
+    for command in (
+        ["task", "--parallel", "lint", "build"],
+        ["task", "test"],
+        ["task", "synth"],
+    ):
         completed = subprocess.run(command, cwd=project, capture_output=True, text=True)
-        assert completed.returncode == 0, f"{command} failed:\n{completed.stderr}"
+        output = completed.stdout + completed.stderr
+        assert completed.returncode == 0, f"{command} failed:\n{output}"
+        assert "skipped" not in output, f"{command} skipped tests:\n{output}"
+
+    assert (project / "cdk.out" / "GeoLocatorStack-Dev.template.json").is_file()
