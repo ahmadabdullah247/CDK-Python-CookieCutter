@@ -20,7 +20,7 @@ cookiecutter /path/to/cdk-python-cookiecutter
 | `project_name` | `CDK Python Service` | Everything else derives from this |
 | `project_slug` | derived | Directory name, kebab-case |
 | `module_name` | derived | snake_case; names the stack module. Must be a valid Python identifier |
-| `class_prefix` | derived | PascalCase; names `<prefix>Stack` and `<prefix>Config` |
+| `class_prefix` | derived | PascalCase, letters and digits only; names `<prefix>Stack`, `<prefix>Config` and each stage's stack |
 | `lambda_name` | `hello_world` | snake_case; names the zip, the stack variable, and (PascalCased) the constructs |
 | `aws_region` | `eu-central-1` | Seeds `.env.example` and the policy's region condition |
 | `aws_account_id` | `123456789012` | Seeds `.env.example`; must be 12 digits |

@@ -7,6 +7,13 @@ from dotenv import load_dotenv
 # including when this module is imported only for the type.
 load_dotenv()
 
+# Every stack's name starts with this.
+STACK_PREFIX = "{{ cookiecutter.class_prefix }}"
+
+# Each stage is its own set of stacks: "dev" is deployed from a developer's machine,
+# "prod" by CI.
+STAGES = ("dev", "prod")
+
 
 @dataclass(frozen=True)
 class {{ cookiecutter.class_prefix }}Config:
@@ -15,10 +22,21 @@ class {{ cookiecutter.class_prefix }}Config:
     account: str
     region: str
 
+    def stack_name(self, name: str = "") -> str:
+        """The stage's own name for a stack, e.g. {{ cookiecutter.class_prefix }}Stack-Prod.
+
+        Pass a name to tell a second stack apart: "Auth" gives <prefix>AuthStack-Prod.
+        """
+        return f"{STACK_PREFIX}{name}Stack-{self.stage.capitalize()}"
+
     @classmethod
     def from_env(cls) -> "{{ cookiecutter.class_prefix }}Config":
+        stage = os.environ.get("AWS_STAGE") or "dev"
+        # A typo would otherwise deploy a whole new set of stacks.
+        if stage not in STAGES:
+            raise ValueError(f"AWS_STAGE must be one of {STAGES}, got {stage!r}")
         return cls(
-            stage=os.environ.get("AWS_STAGE", "dev"),
+            stage=stage,
             log_level=os.environ.get("LOG_LEVEL", "INFO"),
             account=os.environ["AWS_ACCOUNT_ID"],
             region=os.environ["AWS_REGION"],

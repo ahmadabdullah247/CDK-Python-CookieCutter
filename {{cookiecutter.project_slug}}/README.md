@@ -63,7 +63,16 @@ functions with a shared dependency layer.
 | `LogGroup` | Two-week retention, **retained** on stack deletion so logs survive a teardown. |
 | `CfnOutput` | The generated function name, so integration tests and other stacks can find it. |
 
-Resources are prefixed `{stage}-`, where stage comes from `AWS_STAGE`.
+### Stages
+
+`AWS_STAGE` picks the stage, `dev` or `prod`. Each has its own stack,
+`{{ cookiecutter.class_prefix }}Stack-Dev` and `{{ cookiecutter.class_prefix }}Stack-Prod`, so deploying one never changes
+the other. Construct IDs are prefixed `{stage}-` as well.
+
+Deploy `dev` from your machine and `prod` from CI: `task deploy` refuses `prod` unless `CI`
+is `true`, which CI services set, and `task destroy` always refuses it. To add a stage, add
+it to `STAGES` in `infrastructure/config.py`; name further stacks with
+`config.stack_name("Auth")`.
 
 ## Prerequisites
 
@@ -124,8 +133,8 @@ enough once you trust the diff.
 | `task build:lambda` | Zip handler + services only |
 | `task synth` | Synthesize the CloudFormation template |
 | `task diff` | Diff against the deployed stack |
-| `task deploy` | Deploy (`--require-approval never`) |
-| `task destroy` | Tear down the stack |
+| `task deploy` | Deploy the stage (`--require-approval never`); `prod` only from CI |
+| `task destroy` | Tear down the stack; never `prod` |
 | `task cleanup:cdk` | Remove `cdk.out` and `assets` |
 | `task cleanup:all` | **Destructive** — also removes `.venv` and `.env` |
 
@@ -184,7 +193,7 @@ via `python-dotenv`. It is gitignored.
 | --- | --- | --- | --- |
 | `AWS_ACCOUNT_ID` | yes | — | Target account for `cdk.Environment` |
 | `AWS_REGION` | yes | — | Target region |
-| `AWS_STAGE` | no | `dev` | Resource name prefix (`{stage}-`) |
+| `AWS_STAGE` | no | `dev` | `dev` or `prod`: picks the [stack](#stages). Keep `dev` in `.env` |
 | `LOG_LEVEL` | no | `INFO` | Passed to the function as an environment variable |
 
 ### Credentials

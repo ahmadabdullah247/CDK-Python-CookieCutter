@@ -9,7 +9,7 @@ app = cdk.App()
 
 {{ cookiecutter.class_prefix }}Stack(
     app,
-    "{{ cookiecutter.class_prefix }}Stack",
+    config.stack_name(),
     config=config,
     env=cdk.Environment(account=config.account, region=config.region),
 )
