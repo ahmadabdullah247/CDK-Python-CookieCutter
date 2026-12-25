@@ -40,7 +40,10 @@ functions with a shared dependency layer.
 │   │   └── requirements.txt        Dependencies bundled into the layer
 │   └── services/                   Shared business logic, imported as a package
 │
-├── tests/                          (empty — add your tests here)
+├── tests/
+│   ├── test_handler.py             The Lambda handler
+│   ├── test_stages.py              Stage names and validation
+│   └── test_execution_policy.py    The IAM policies against the synthesized stack
 │
 ├── scripts/
 │   ├── cdk-bootstrap.sh            One-time account bootstrap with a scoped policy
@@ -129,6 +132,7 @@ enough once you trust the diff.
 | `task install` | Create `.venv`, install runtime + dev dependencies |
 | `task lint` | `ruff check` and `ruff format --check` |
 | `task lint:fix` | Auto-fix and format |
+| `task test` | Build, then run the tests |
 | `task build` | Build the layer and the function zip |
 | `task build:layer` | Cross-install layer dependencies only |
 | `task build:lambda` | Zip handler + services only |
@@ -208,6 +212,10 @@ function fails with `AccessDenied`:
   -n {{ cookiecutter.__role_boundary_name }} -P <admin-profile>
 ```
 
+`tests/test_execution_policy.py` checks both policies against the synthesized stack, so a
+missing permission fails `task test` instead of a deploy. When you add a new type of
+resource, it asks you to list the actions CloudFormation needs for it.
+
 ## Configuration
 
 `.env` is read by Task (which exports it to every task) and by `infrastructure/config.py`
@@ -233,7 +241,7 @@ keep it that way.
 | Stage | Commands |
 | --- | --- |
 | build | `task install`, `task build` |
-| test | `task lint`, `task synth` |
+| test | `task lint`, `task test`, `task synth` |
 | deploy | `task deploy` |
 
 The deployment principal needs no IAM write access — that's reserved for the bootstrap
@@ -241,7 +249,6 @@ scripts, which are run by hand.
 
 ## Not yet wired up
 
-- **No tests.** `tests/` is empty and there are no test tasks. `pytest` and `syrupy` are
-  already in `requirements-dev.txt`; a CloudFormation snapshot test of the synthesized
-  stack is the usual first one to add.
+- **No snapshot test.** `syrupy` is already in `requirements-dev.txt` for one of the
+  synthesized CloudFormation template.
 - **No CI configuration.** The stage mapping above is a guide, not a pipeline file.
