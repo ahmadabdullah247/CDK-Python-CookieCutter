@@ -31,6 +31,9 @@
 #   # Publish the repo's policy to the account the profile points at
 #   ./update-cf-execution-policy.sh -P AWSAdministratorAccess-<account-id>
 #
+#   # Publish the boundary every deployed role carries
+#   ./update-cf-execution-policy.sh -p ./iam/lambdaRoleBoundary.json -n {{ cookiecutter.__role_boundary_name }}
+#
 #   # A second project's policy on the same account
 #   ./update-cf-execution-policy.sh -n cdkCFExecutionPolicyProj2
 #

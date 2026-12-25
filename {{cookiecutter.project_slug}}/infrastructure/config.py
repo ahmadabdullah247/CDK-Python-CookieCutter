@@ -7,8 +7,14 @@ from dotenv import load_dotenv
 # including when this module is imported only for the type.
 load_dotenv()
 
-# Every stack's name starts with this.
+# Every stack's name starts with this, and so do the names CloudFormation generates for the
+# stack's resources. The policies in iam/ rely on it to tell this project's apart.
 STACK_PREFIX = "{{ cookiecutter.class_prefix }}"
+
+# The most any role in the app can do, whatever its own policies say. An administrator
+# publishes it from iam/lambdaRoleBoundary.json, and iam/cdkCFExecutionPolicy.json refuses
+# to create a role without it.
+LAMBDA_ROLE_BOUNDARY_NAME = "{{ cookiecutter.__role_boundary_name }}"
 
 # Each stage is its own set of stacks: "dev" is deployed from a developer's machine,
 # "prod" by CI.

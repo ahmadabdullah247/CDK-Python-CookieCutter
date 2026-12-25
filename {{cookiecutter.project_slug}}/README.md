@@ -47,7 +47,8 @@ functions with a shared dependency layer.
 │   └── update-cf-execution-policy.sh   Publish a new version of that policy
 │
 ├── iam/
-│   └── cdkCFExecutionPolicy.json   The CloudFormation execution policy, version-controlled
+│   ├── cdkCFExecutionPolicy.json   The CloudFormation execution policy, version-controlled
+│   └── lambdaRoleBoundary.json     The most any role the app creates can do
 │
 └── assets/                         Build output (gitignored, created by `task build`)
     ├── layer/python/               Cross-installed layer dependencies
@@ -180,9 +181,32 @@ that can publish a new version of this policy can rewrite it to `"Action": "*"` 
 itself an admin role, which is exactly the escalation the scoped policy exists to prevent.
 Run it with administrator credentials, by hand.
 
-The policy's own `NotResource` guard excludes `{{ cookiecutter.iam_policy_name }}` and the
-`cdk-*` roles, so the execution role cannot rewrite the policy it deploys under. If you
-rename the policy, update that ARN in `iam/cdkCFExecutionPolicy.json` too.
+**A deployment can't give itself more than this app needs.** Two policies work together:
+
+- `iam/lambdaRoleBoundary.json`, published as `{{ cookiecutter.__role_boundary_name }}`, is
+  the permissions boundary on every role the app creates (set in `app.py`). A role can do
+  only what both its own policies and the boundary allow, so even one with
+  `AdministratorAccess` attached can only write logs.
+- `iam/cdkCFExecutionPolicy.json` only creates roles, or adds permissions to them, when
+  they carry that boundary, and can't remove or edit either policy. Its access to roles,
+  functions and buckets is limited to names starting `{{ cookiecutter.__resource_prefix }}` (lowercase for
+  buckets).
+
+CloudFormation starts the names it generates with the stack's name, so name stacks with
+`config.stack_name()` and don't give roles, functions or buckets names of their own.
+{%- if cookiecutter.class_prefix|length > 20 %} The
+policy uses the first 20 characters because CloudFormation shortens long names.
+{%- endif %} Avoid
+another project in the same account whose name starts the same way.
+
+**When a function needs a new kind of access** (a DynamoDB table, say), allow it in the
+boundary too, and publish that before deploying. Otherwise the deploy works and the
+function fails with `AccessDenied`:
+
+```bash
+./scripts/update-cf-execution-policy.sh -p ./iam/lambdaRoleBoundary.json \
+  -n {{ cookiecutter.__role_boundary_name }} -P <admin-profile>
+```
 
 ## Configuration
 
