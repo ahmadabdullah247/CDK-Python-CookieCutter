@@ -1,7 +1,7 @@
 # CI pipeline stage mapping:
 #
 #   build:       task install | task build
-#   test:        task lint | task synth
+#   test:        task lint | task test | task synth
 #   deploy:      task deploy
 #
 # No policy:update — the CloudFormation execution policy needs IAM write access the
@@ -54,6 +54,12 @@ tasks:
     cmds:
       - ./.venv/bin/ruff check src/ tests/ infrastructure/ --fix
       - ./.venv/bin/ruff format src/ tests/ infrastructure/
+
+  test:
+    desc: Run the tests (needs the build, because they synthesize the stack)
+    deps: [build]
+    cmds:
+      - "{{.PYTHON}} -m pytest -q"
 
   synth:
     desc: Synthesize the CloudFormation template

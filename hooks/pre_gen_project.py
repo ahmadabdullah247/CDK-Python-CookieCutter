@@ -38,6 +38,14 @@ if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", CLASS_PREFIX):
         "letter; it names the stack and the stack and config classes."
     )
 
+# iam/cdkCFExecutionPolicy.json allows everything named <class_prefix>*, which for these
+# would include the cdk-* bootstrap roles and buckets.
+if CLASS_PREFIX and "cdk-".startswith(CLASS_PREFIX.lower()):
+    errors.append(
+        f"class_prefix {CLASS_PREFIX!r} is too close to the 'cdk-' prefix of the CDK "
+        "bootstrap resources, which the project must not be able to change."
+    )
+
 # AWS hard-limits the qualifier to 10 alphanumeric characters. Exceeding it fails at
 # `cdk bootstrap`, long after generation, with an opaque CloudFormation error.
 if not re.fullmatch(r"[a-z0-9]{1,10}", QUALIFIER):

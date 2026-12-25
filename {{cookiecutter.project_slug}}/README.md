@@ -28,6 +28,7 @@ functions with a shared dependency layer.
 ├── cdk.json                        CDK Toolkit config + feature flags + bootstrap qualifier
 ├── Taskfile.yml                    Every developer and CI workflow
 ├── .env.example                    Template for .env (which is gitignored)
+├── .github/workflows/deploy.yml    Checks pull requests, deploys main to prod
 │
 ├── infrastructure/                 The CDK app — what gets deployed
 │   ├── config.py                   {{ cookiecutter.class_prefix }}Config, loaded from the environment
@@ -40,14 +41,19 @@ functions with a shared dependency layer.
 │   │   └── requirements.txt        Dependencies bundled into the layer
 │   └── services/                   Shared business logic, imported as a package
 │
-├── tests/                          (empty — add your tests here)
+├── tests/
+│   ├── test_handler.py             The Lambda handler
+│   ├── test_stages.py              Stage names and validation
+│   └── test_execution_policy.py    The IAM policies against the synthesized stack
 │
 ├── scripts/
 │   ├── cdk-bootstrap.sh            One-time account bootstrap with a scoped policy
+│   ├── create-github-deploy-role.sh    The role GitHub Actions deploys with
 │   └── update-cf-execution-policy.sh   Publish a new version of that policy
 │
 ├── iam/
-│   └── cdkCFExecutionPolicy.json   The CloudFormation execution policy, version-controlled
+│   ├── cdkCFExecutionPolicy.json   The CloudFormation execution policy, version-controlled
+│   └── lambdaRoleBoundary.json     The most any role the app creates can do
 │
 └── assets/                         Build output (gitignored, created by `task build`)
     ├── layer/python/               Cross-installed layer dependencies
@@ -128,6 +134,7 @@ enough once you trust the diff.
 | `task install` | Create `.venv`, install runtime + dev dependencies |
 | `task lint` | `ruff check` and `ruff format --check` |
 | `task lint:fix` | Auto-fix and format |
+| `task test` | Build, then run the tests |
 | `task build` | Build the layer and the function zip |
 | `task build:layer` | Cross-install layer dependencies only |
 | `task build:lambda` | Zip handler + services only |
@@ -180,9 +187,36 @@ that can publish a new version of this policy can rewrite it to `"Action": "*"` 
 itself an admin role, which is exactly the escalation the scoped policy exists to prevent.
 Run it with administrator credentials, by hand.
 
-The policy's own `NotResource` guard excludes `{{ cookiecutter.iam_policy_name }}` and the
-`cdk-*` roles, so the execution role cannot rewrite the policy it deploys under. If you
-rename the policy, update that ARN in `iam/cdkCFExecutionPolicy.json` too.
+**A deployment can't give itself more than this app needs.** Two policies work together:
+
+- `iam/lambdaRoleBoundary.json`, published as `{{ cookiecutter.__role_boundary_name }}`, is
+  the permissions boundary on every role the app creates (set in `app.py`). A role can do
+  only what both its own policies and the boundary allow, so even one with
+  `AdministratorAccess` attached can only write logs.
+- `iam/cdkCFExecutionPolicy.json` only creates roles, or adds permissions to them, when
+  they carry that boundary, and can't remove or edit either policy. Its access to roles,
+  functions and buckets is limited to names starting `{{ cookiecutter.__resource_prefix }}` (lowercase for
+  buckets).
+
+CloudFormation starts the names it generates with the stack's name, so name stacks with
+`config.stack_name()` and don't give roles, functions or buckets names of their own.
+{%- if cookiecutter.class_prefix|length > 20 %} The
+policy uses the first 20 characters because CloudFormation shortens long names.
+{%- endif %} Avoid
+another project in the same account whose name starts the same way.
+
+**When a function needs a new kind of access** (a DynamoDB table, say), allow it in the
+boundary too, and publish that before deploying. Otherwise the deploy works and the
+function fails with `AccessDenied`:
+
+```bash
+./scripts/update-cf-execution-policy.sh -p ./iam/lambdaRoleBoundary.json \
+  -n {{ cookiecutter.__role_boundary_name }} -P <admin-profile>
+```
+
+`tests/test_execution_policy.py` checks both policies against the synthesized stack, so a
+missing permission fails `task test` instead of a deploy. When you add a new type of
+resource, it asks you to list the actions CloudFormation needs for it.
 
 ## Configuration
 
@@ -198,18 +232,43 @@ via `python-dotenv`. It is gitignored.
 
 ### Credentials
 
-`.env.example` includes `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`. Long-lived access
-keys in a dotfile are the most common way AWS credentials leak. `.env` is gitignored —
-keep it that way.
+Sign in with an AWS CLI profile rather than putting access keys in `.env`: long-lived keys
+in a dotfile are the most common way AWS credentials leak.
+
+```bash
+aws sso login --profile <profile>
+export AWS_PROFILE=<profile>
+```
+
+The profile needs to be able to assume the `cdk-{{ cookiecutter.bootstrap_qualifier }}-*` roles that the bootstrap created.
 
 ## CI/CD
 
-`Taskfile.yml` is written to map onto pipeline stages:
+`.github/workflows/deploy.yml` lints and tests every pull request. When `main` changes it
+runs the same checks, then deploys it to `prod`. It signs in with GitHub's OIDC token, so
+no AWS key is stored in GitHub.
+
+Set it up once, after bootstrapping the account and pushing the project to GitHub. The
+script needs administrator credentials and the [GitHub CLI](https://cli.github.com), signed
+in:
+
+```bash
+./scripts/create-github-deploy-role.sh -R <owner>/{{ cookiecutter.project_slug }} -P <admin-profile>
+gh variable set AWS_DEPLOY_ROLE_ARN --body <the ARN it prints>
+gh variable set AWS_ACCOUNT_ID --body <account-id>
+gh variable set AWS_REGION --body {{ cookiecutter.aws_region }}
+```
+
+Until then the deploy job fails on `main`, naming the variables that aren't set. The role
+trusts only this repository's `main` branch and can only assume the project's bootstrap
+roles. Anyone who can push to `main` can deploy, so protect that branch.
+
+For another CI service, the stages map onto these commands:
 
 | Stage | Commands |
 | --- | --- |
 | build | `task install`, `task build` |
-| test | `task lint`, `task synth` |
+| test | `task lint`, `task test`, `task synth` |
 | deploy | `task deploy` |
 
 The deployment principal needs no IAM write access — that's reserved for the bootstrap
@@ -217,7 +276,5 @@ scripts, which are run by hand.
 
 ## Not yet wired up
 
-- **No tests.** `tests/` is empty and there are no test tasks. `pytest` and `syrupy` are
-  already in `requirements-dev.txt`; a CloudFormation snapshot test of the synthesized
-  stack is the usual first one to add.
-- **No CI configuration.** The stage mapping above is a guide, not a pipeline file.
+- **No snapshot test.** `syrupy` is already in `requirements-dev.txt` for one of the
+  synthesized CloudFormation template.

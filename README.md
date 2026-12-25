@@ -20,7 +20,7 @@ cookiecutter /path/to/cdk-python-cookiecutter
 | `project_name` | `CDK Python Service` | Everything else derives from this |
 | `project_slug` | derived | Directory name, kebab-case |
 | `module_name` | derived | snake_case; names the stack module. Must be a valid Python identifier |
-| `class_prefix` | derived | PascalCase, letters and digits only; names `<prefix>Stack`, `<prefix>Config` and each stage's stack |
+| `class_prefix` | derived | PascalCase, letters and digits only; names `<prefix>Stack`, `<prefix>Config` and each stage's stack. The IAM policies are scoped to it, so keep it distinct within an account |
 | `lambda_name` | `hello_world` | snake_case; names the zip, the stack variable, and (PascalCased) the constructs |
 | `aws_region` | `eu-central-1` | Seeds `.env.example` and the policy's region condition |
 | `aws_account_id` | `123456789012` | Seeds `.env.example`; must be 12 digits |
@@ -38,7 +38,7 @@ import time inside Lambda.
 
 ## Maintaining the template
 
-Two files contain syntax that collides with Jinja2 and must stay fenced:
+Three files contain syntax that collides with Jinja2 and must stay fenced:
 
 - **`Taskfile.yml`** uses Go templating (`{{ "{{" }}.PYTHON{{ "}}" }}`). Everything below
   the `vars:` block is inside `{% raw %}` / `{% endraw %}`. Put new project-specific
@@ -47,6 +47,8 @@ Two files contain syntax that collides with Jinja2 and must stay fenced:
 - **`scripts/update-cf-execution-policy.sh`** contains `${#VERSION_IDS[@]}`. The `{#`
   opens a **Jinja comment**, which swallows content silently rather than erroring, so
   that line is individually fenced.
+- **`.github/workflows/deploy.yml`** uses GitHub's `${{ … }}` expressions, so the
+  whole file is fenced and can't use cookiecutter variables.
 
 Before committing a change, run the tests — they bake the template and assert the result
 is a working project, not just that files exist.

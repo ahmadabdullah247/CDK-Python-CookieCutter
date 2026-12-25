@@ -6,6 +6,7 @@ would reject later. Baking is cheap; the expensive end-to-end check (task build 
 synth) is marked slow and skipped by default.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -100,6 +101,34 @@ def test_bash_parameter_expansion_survives_generation(cookies):
     assert "{% raw %}" not in script
 
 
+def test_github_expressions_survive_generation(cookies):
+    project = cookies.bake().project_path
+    workflow = (project / ".github" / "workflows" / "deploy.yml").read_text()
+
+    assert workflow.startswith("# Checks every pull request")
+    assert "role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}" in workflow
+    assert "raw" not in workflow
+
+
+def test_no_aws_keys_are_asked_for(cookies):
+    project = cookies.bake().project_path
+    assert "ACCESS_KEY" not in (project / ".env.example").read_text()
+
+
+def test_deploy_role_cannot_be_edited_by_a_deployment(cookies):
+    """The execution policy can edit roles with the project's prefix, so not this one."""
+    project = cookies.bake(extra_context={"project_name": "Geo Locator"}).project_path
+    script = project / "scripts" / "create-github-deploy-role.sh"
+
+    completed = subprocess.run(
+        ["bash", script, "-R", "org/repo", "-n", "GeoLocatorDeploy"],
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode != 0
+    assert "can't start with GeoLocator" in completed.stderr
+
+
 def test_no_unrendered_jinja_anywhere(cookies):
     """Catch leftover template syntax, not the word 'cookiecutter' in prose."""
     project = cookies.bake().project_path
@@ -118,24 +147,65 @@ def test_no_unrendered_jinja_anywhere(cookies):
     assert not offenders, f"unrendered template syntax in: {offenders}"
 
 
-def test_execution_policy_cannot_rewrite_itself(cookies):
-    """The NotResource guard must name the policy the scripts actually create."""
+def test_policy_names_match_between_scripts_app_and_policies(cookies):
     result = cookies.bake(extra_context={"project_name": "Geo Locator"})
     project = result.project_path
 
     policy = (project / "iam" / "cdkCFExecutionPolicy.json").read_text()
     bootstrap = (project / "scripts" / "cdk-bootstrap.sh").read_text()
     update = (project / "scripts" / "update-cf-execution-policy.sh").read_text()
+    config = (project / "infrastructure" / "config.py").read_text()
 
-    expected = "cdkCFExecutionPolicyGeoLocator"
-    assert f'"arn:aws:iam::*:policy/{expected}"' in policy
-    assert f'POLICY_NAME="{expected}"' in bootstrap
-    assert f'POLICY_NAME="{expected}"' in update
+    assert 'POLICY_NAME="cdkCFExecutionPolicyGeoLocator"' in bootstrap
+    assert 'POLICY_NAME="cdkCFExecutionPolicyGeoLocator"' in update
+    boundary = "GeoLocatorLambdaRoleBoundary"
+    assert f'"arn:aws:iam::*:policy/{boundary}"' in policy
+    assert f'BOUNDARY_NAME="{boundary}"' in bootstrap
+    assert f'LAMBDA_ROLE_BOUNDARY_NAME = "{boundary}"' in config
+
+
+def test_execution_policy_grants_iam_only_to_bounded_project_roles(cookies):
+    """Otherwise a deployment could create an admin role and use it."""
+    project = cookies.bake(extra_context={"project_name": "Geo Locator"}).project_path
+    policy = json.loads((project / "iam" / "cdkCFExecutionPolicy.json").read_text())
+
+    granting = {
+        "iam:AttachRolePolicy",
+        "iam:CreateRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy",
+    }
+    for statement in policy["Statement"]:
+        assert "NotResource" not in statement and "NotAction" not in statement
+        iam = {a for a in statement["Action"] if a.startswith(("iam:", "sts:", "*"))}
+        if not iam:
+            continue
+        assert not any("*" in action for action in iam)
+        assert not any("Policy" in a and "Role" not in a for a in iam)
+        assert "iam:DeleteRolePermissionsBoundary" not in iam
+        if iam != {"iam:CreateServiceLinkedRole"}:
+            assert statement["Resource"] == "arn:aws:iam::*:role/GeoLocator*"
+        if iam & granting:
+            assert "iam:PermissionsBoundary" in statement["Condition"]["StringLike"]
+
+
+def test_long_names_still_match_the_policies(cookies):
+    """CloudFormation shortens the stack name in the names it generates."""
+    context = {"project_name": "Customer Notification Preferences"}
+    project = cookies.bake(extra_context=context).project_path
+
+    policy = (project / "iam" / "cdkCFExecutionPolicy.json").read_text()
+    assert '"arn:aws:iam::*:role/CustomerNotification*"' in policy
+    assert '"arn:aws:s3:::customernotification*"' in policy
 
 
 def test_scripts_are_executable(cookies):
     project = cookies.bake().project_path
-    for script in ("cdk-bootstrap.sh", "update-cf-execution-policy.sh"):
+    for script in (
+        "cdk-bootstrap.sh",
+        "create-github-deploy-role.sh",
+        "update-cf-execution-policy.sh",
+    ):
         import os
 
         assert os.access(project / "scripts" / script, os.X_OK), script
@@ -153,6 +223,7 @@ def test_env_is_seeded_but_not_committed(cookies):
         ({"project_name": "9 Lives"}, "module_name would start with a digit"),
         ({"bootstrap_qualifier": "waytoolongqualifier"}, "AWS caps this at 10 chars"),
         ({"aws_account_id": "123"}, "account IDs are 12 digits"),
+        ({"class_prefix": "Cdk"}, "would cover the cdk-* bootstrap resources"),
         ({"class_prefix": "Geo_Locator"}, "stack names can't have underscores"),
         ({"python_version": "3"}, "needs a minor version to build PYTHON_3_x"),
     ],
@@ -190,6 +261,15 @@ def test_generated_project_builds_and_synths(cookies):
     """The real check. Requires network, node, and the cdk CLI; opt in with -m slow."""
     project = cookies.bake(extra_context={"project_name": "Geo Locator"}).project_path
 
-    for command in (["task", "install"], ["task", "lint"], ["task", "build"]):
+    # Linting and building only share the install, which Task runs once for both.
+    for command in (
+        ["task", "--parallel", "lint", "build"],
+        ["task", "test"],
+        ["task", "synth"],
+    ):
         completed = subprocess.run(command, cwd=project, capture_output=True, text=True)
-        assert completed.returncode == 0, f"{command} failed:\n{completed.stderr}"
+        output = completed.stdout + completed.stderr
+        assert completed.returncode == 0, f"{command} failed:\n{output}"
+        assert "skipped" not in output, f"{command} skipped tests:\n{output}"
+
+    assert (project / "cdk.out" / "GeoLocatorStack-Dev.template.json").is_file()

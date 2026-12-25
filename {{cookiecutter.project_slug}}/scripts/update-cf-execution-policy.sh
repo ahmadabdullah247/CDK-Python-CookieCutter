@@ -6,7 +6,7 @@
 # CloudFormation execution role deploys under.
 #
 # Run this with administrator credentials. It is deliberately not part of `task deploy`
-# or the GitLab deploy stage: a principal that can publish a new default version of this
+# or the CI deploy job: a principal that can publish a new default version of this
 # policy can rewrite it to `"Action": "*"` and then deploy itself an admin role, which is
 # the escalation the least-privilege bootstrap exists to prevent. AWS's guidance is to
 # "use administrative credentials only to bootstrap and to provision the initial
@@ -30,6 +30,9 @@
 # Examples:
 #   # Publish the repo's policy to the account the profile points at
 #   ./update-cf-execution-policy.sh -P AWSAdministratorAccess-<account-id>
+#
+#   # Publish the boundary every deployed role carries
+#   ./update-cf-execution-policy.sh -p ./iam/lambdaRoleBoundary.json -n {{ cookiecutter.__role_boundary_name }}
 #
 #   # A second project's policy on the same account
 #   ./update-cf-execution-policy.sh -n cdkCFExecutionPolicyProj2

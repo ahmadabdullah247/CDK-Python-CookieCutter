@@ -2,14 +2,12 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "RegionalServices",
       "Effect": "Allow",
       "Action": [
         "apigateway:*",
         "cloudwatch:*",
-        "lambda:*",
-        "logs:*",
-        "s3:*",
-        "ssm:*"
+        "logs:*"
       ],
       "Resource": "*",
       "Condition": {
@@ -19,6 +17,58 @@
       }
     },
     {
+      "Sid": "ProjectFunctions",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:*"
+      ],
+      "Resource": [
+        "arn:aws:lambda:{{ cookiecutter.aws_region }}:*:function:{{ cookiecutter.__resource_prefix }}*",
+        "arn:aws:lambda:{{ cookiecutter.aws_region }}:*:layer:*"
+      ]
+    },
+    {
+      "Sid": "ProjectBuckets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:*"
+      ],
+      "Resource": "arn:aws:s3:::{{ cookiecutter.__resource_prefix.lower() }}*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "{{ cookiecutter.aws_region }}"
+        }
+      }
+    },
+    {
+      "Sid": "ReadCdkAssets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucket*",
+        "s3:GetObject*",
+        "s3:List*"
+      ],
+      "Resource": "arn:aws:s3:::cdk-{{ cookiecutter.bootstrap_qualifier }}-assets-*"
+    },
+    {
+      "Sid": "ReadCdkBootstrapVersion",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetParameter",
+        "ssm:GetParameters"
+      ],
+      "Resource": "arn:aws:ssm:*:*:parameter/cdk-bootstrap/{{ cookiecutter.bootstrap_qualifier }}/version"
+    },
+    {
+      "Sid": "ReadProjectStackOutputs",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeStacks"
+      ],
+      "Resource": "arn:aws:cloudformation:*:*:stack/{{ cookiecutter.__resource_prefix }}*/*"
+    },
+    {
+      "Sid": "CloudFront",
       "Effect": "Allow",
       "Action": [
         "cloudfront:*"
@@ -26,18 +76,66 @@
       "Resource": "*"
     },
     {
+      "Sid": "GrantOnlyWithinTheBoundary",
       "Effect": "Allow",
       "Action": [
-        "iam:*Role*",
-        "iam:GetPolicy",
-        "iam:CreatePolicy",
-        "iam:DeletePolicy",
-        "iam:*PolicyVersion*"
+        "iam:AttachRolePolicy",
+        "iam:CreateRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy"
       ],
-      "NotResource": [
-        "arn:aws:iam::*:role/cdk-*",
-        "arn:aws:iam::*:policy/{{ cookiecutter.iam_policy_name }}"
-      ]
+      "Resource": "arn:aws:iam::*:role/{{ cookiecutter.__resource_prefix }}*",
+      "Condition": {
+        "StringLike": {
+          "iam:PermissionsBoundary": "arn:aws:iam::*:policy/{{ cookiecutter.__role_boundary_name }}"
+        }
+      }
+    },
+    {
+      "Sid": "ManageProjectRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:DeleteRole",
+        "iam:DeleteRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRolePolicies",
+        "iam:ListRoleTags",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription"
+      ],
+      "Resource": "arn:aws:iam::*:role/{{ cookiecutter.__resource_prefix }}*"
+    },
+    {
+      "Sid": "PassProjectRolesToLambda",
+      "Effect": "Allow",
+      "Action": [
+        "iam:PassRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/{{ cookiecutter.__resource_prefix }}*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "lambda.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "ServiceLinkedRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateServiceLinkedRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/aws-service-role/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": "ops.apigateway.amazonaws.com"
+        }
+      }
     }
   ]
 }
