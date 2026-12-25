@@ -1,0 +1,96 @@
+{% raw -%}
+# Checks every pull request, and deploys main to prod once the same checks pass. Dev is
+# deployed from a developer's machine with `task deploy`, never from here.
+#
+# The deploy signs in to AWS with GitHub's OIDC token, so no AWS key is stored here. The
+# role (scripts/create-github-deploy-role.sh) only trusts this repository's main branch.
+# Actions are pinned to a commit, since a tag can be moved to different code.
+name: Check and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # The CDK CLI; the library's version is in requirements.txt.
+  CDK_CLI_VERSION: 2.1151.0
+  TASK_VERSION: 3.50.0
+  NODE_VERSION: 26
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      # The tests synthesize the stack, and CDK runs on Node.js.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+      - run: task lint
+      - run: task test
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token
+    # One deploy at a time, and never cancel one halfway through.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      # Written here, not in repository variables, so changing them goes through review.
+      AWS_STAGE: prod
+      LOG_LEVEL: INFO
+    steps:
+      - name: Check the repository variables are set
+        run: |
+          missing=0
+          for name in AWS_DEPLOY_ROLE_ARN AWS_ACCOUNT_ID AWS_REGION; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository variable $name is not set"
+              missing=1
+            fi
+          done
+          exit $missing
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+      - run: npm install --global "aws-cdk@$CDK_CLI_VERSION"
+      # Before signing in, so package install scripts never run with AWS credentials set.
+      - run: task build
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+      - run: task deploy
+{% endraw %}

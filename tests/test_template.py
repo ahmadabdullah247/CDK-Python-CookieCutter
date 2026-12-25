@@ -101,6 +101,34 @@ def test_bash_parameter_expansion_survives_generation(cookies):
     assert "{% raw %}" not in script
 
 
+def test_github_expressions_survive_generation(cookies):
+    project = cookies.bake().project_path
+    workflow = (project / ".github" / "workflows" / "deploy.yml").read_text()
+
+    assert workflow.startswith("# Checks every pull request")
+    assert "role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}" in workflow
+    assert "raw" not in workflow
+
+
+def test_no_aws_keys_are_asked_for(cookies):
+    project = cookies.bake().project_path
+    assert "ACCESS_KEY" not in (project / ".env.example").read_text()
+
+
+def test_deploy_role_cannot_be_edited_by_a_deployment(cookies):
+    """The execution policy can edit roles with the project's prefix, so not this one."""
+    project = cookies.bake(extra_context={"project_name": "Geo Locator"}).project_path
+    script = project / "scripts" / "create-github-deploy-role.sh"
+
+    completed = subprocess.run(
+        ["bash", script, "-R", "org/repo", "-n", "GeoLocatorDeploy"],
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode != 0
+    assert "can't start with GeoLocator" in completed.stderr
+
+
 def test_no_unrendered_jinja_anywhere(cookies):
     """Catch leftover template syntax, not the word 'cookiecutter' in prose."""
     project = cookies.bake().project_path
@@ -173,7 +201,11 @@ def test_long_names_still_match_the_policies(cookies):
 
 def test_scripts_are_executable(cookies):
     project = cookies.bake().project_path
-    for script in ("cdk-bootstrap.sh", "update-cf-execution-policy.sh"):
+    for script in (
+        "cdk-bootstrap.sh",
+        "create-github-deploy-role.sh",
+        "update-cf-execution-policy.sh",
+    ):
         import os
 
         assert os.access(project / "scripts" / script, os.X_OK), script

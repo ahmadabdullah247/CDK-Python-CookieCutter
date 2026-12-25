@@ -10,7 +10,11 @@ import shutil
 import stat
 import subprocess
 
-SCRIPTS = ("scripts/cdk-bootstrap.sh", "scripts/update-cf-execution-policy.sh")
+SCRIPTS = (
+    "scripts/cdk-bootstrap.sh",
+    "scripts/create-github-deploy-role.sh",
+    "scripts/update-cf-execution-policy.sh",
+)
 
 
 def make_executable(path):

@@ -28,6 +28,7 @@ functions with a shared dependency layer.
 ├── cdk.json                        CDK Toolkit config + feature flags + bootstrap qualifier
 ├── Taskfile.yml                    Every developer and CI workflow
 ├── .env.example                    Template for .env (which is gitignored)
+├── .github/workflows/deploy.yml    Checks pull requests, deploys main to prod
 │
 ├── infrastructure/                 The CDK app — what gets deployed
 │   ├── config.py                   {{ cookiecutter.class_prefix }}Config, loaded from the environment
@@ -47,6 +48,7 @@ functions with a shared dependency layer.
 │
 ├── scripts/
 │   ├── cdk-bootstrap.sh            One-time account bootstrap with a scoped policy
+│   ├── create-github-deploy-role.sh    The role GitHub Actions deploys with
 │   └── update-cf-execution-policy.sh   Publish a new version of that policy
 │
 ├── iam/
@@ -230,13 +232,38 @@ via `python-dotenv`. It is gitignored.
 
 ### Credentials
 
-`.env.example` includes `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`. Long-lived access
-keys in a dotfile are the most common way AWS credentials leak. `.env` is gitignored —
-keep it that way.
+Sign in with an AWS CLI profile rather than putting access keys in `.env`: long-lived keys
+in a dotfile are the most common way AWS credentials leak.
+
+```bash
+aws sso login --profile <profile>
+export AWS_PROFILE=<profile>
+```
+
+The profile needs to be able to assume the `cdk-{{ cookiecutter.bootstrap_qualifier }}-*` roles that the bootstrap created.
 
 ## CI/CD
 
-`Taskfile.yml` is written to map onto pipeline stages:
+`.github/workflows/deploy.yml` lints and tests every pull request. When `main` changes it
+runs the same checks, then deploys it to `prod`. It signs in with GitHub's OIDC token, so
+no AWS key is stored in GitHub.
+
+Set it up once, after bootstrapping the account and pushing the project to GitHub. The
+script needs administrator credentials and the [GitHub CLI](https://cli.github.com), signed
+in:
+
+```bash
+./scripts/create-github-deploy-role.sh -R <owner>/{{ cookiecutter.project_slug }} -P <admin-profile>
+gh variable set AWS_DEPLOY_ROLE_ARN --body <the ARN it prints>
+gh variable set AWS_ACCOUNT_ID --body <account-id>
+gh variable set AWS_REGION --body {{ cookiecutter.aws_region }}
+```
+
+Until then the deploy job fails on `main`, naming the variables that aren't set. The role
+trusts only this repository's `main` branch and can only assume the project's bootstrap
+roles. Anyone who can push to `main` can deploy, so protect that branch.
+
+For another CI service, the stages map onto these commands:
 
 | Stage | Commands |
 | --- | --- |
@@ -251,4 +278,3 @@ scripts, which are run by hand.
 
 - **No snapshot test.** `syrupy` is already in `requirements-dev.txt` for one of the
   synthesized CloudFormation template.
-- **No CI configuration.** The stage mapping above is a guide, not a pipeline file.
