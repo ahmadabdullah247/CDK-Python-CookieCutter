@@ -11,6 +11,8 @@
   "python_version": "3.14",
   "lambda_architecture": ["arm64", "x86_64"],
 
+  "__resource_prefix": "{{ cookiecutter.class_prefix[:20] }}",
+  "__role_boundary_name": "{{ cookiecutter.class_prefix }}LambdaRoleBoundary",
   "__lambda_construct": "{{ cookiecutter.lambda_name.replace('_', ' ').title().replace(' ', '') }}",
   "__service_name": "{{ cookiecutter.lambda_name.replace('_', ' ').title().replace(' ', '') }}",
   "__pip_platform": "{% if cookiecutter.lambda_architecture == 'arm64' %}manylinux2014_aarch64{% else %}manylinux2014_x86_64{% endif %}",

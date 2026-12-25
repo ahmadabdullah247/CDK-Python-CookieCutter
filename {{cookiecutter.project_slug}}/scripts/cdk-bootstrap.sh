@@ -12,8 +12,10 @@
 #   1. Creates (or updates) a custom IAM Policy from a local JSON file.
 #      This policy is used as the CloudFormation Execution Policy, so the
 #      CDK can only deploy the services you actually use.
-#   2. Runs `cdk bootstrap` with that policy instead of AdministratorAccess.
-#   3. Optionally uses a project-specific qualifier + toolkit stack name,
+#   2. Does the same for the permissions boundary that every role the app creates must
+#      carry (iam/lambdaRoleBoundary.json).
+#   3. Runs `cdk bootstrap` with the execution policy instead of AdministratorAccess.
+#   4. Optionally uses a project-specific qualifier + toolkit stack name,
 #      so multiple projects on one account each get their own scoped roles.
 #
 # Usage:
@@ -55,6 +57,9 @@ DEFAULT_QUALIFIER="hnb659fds"
 
 POLICY_FILE="./iam/cdkCFExecutionPolicy.json"
 POLICY_NAME="{{ cookiecutter.iam_policy_name }}"
+# The execution policy only creates roles that carry this boundary, so it has to exist too.
+BOUNDARY_FILE="$SCRIPT_DIR/../iam/lambdaRoleBoundary.json"
+BOUNDARY_NAME="{{ cookiecutter.__role_boundary_name }}"
 QUALIFIER=""
 FORCE=""
 STACK_NAME=""
@@ -102,6 +107,7 @@ command -v aws >/dev/null 2>&1 || die "AWS CLI not found. Install it first."
 command -v cdk >/dev/null 2>&1 || die "CDK CLI not found. Run: npm install -g aws-cdk"
 [[ -f "$POLICY_FILE" ]] || die "Policy file not found: $POLICY_FILE
 Create it first (see cdkCFExecutionPolicy.json example) and commit it to your repo."
+[[ -f "$BOUNDARY_FILE" ]] || die "Boundary policy file not found: $BOUNDARY_FILE"
 
 # Validate the policy file is valid JSON
 if command -v python3 >/dev/null 2>&1; then
@@ -176,15 +182,18 @@ $TOOLKIT_STACK is really what you want."
 fi
 
 # ------------------------------------------------------------------
-# Execution policy (delegated)
+# Role boundary and execution policy (delegated)
 # ------------------------------------------------------------------
 # Delegated, so bootstrapping and a later policy-only change run the same code. Both need
 # administrator credentials, which is why neither lives in the deploy pipeline.
+BOUNDARY_ARGS=(-p "$BOUNDARY_FILE" -n "$BOUNDARY_NAME")
 POLICY_ARGS=(-p "$POLICY_FILE" -n "$POLICY_NAME")
 if [[ -n "$PROFILE" ]]; then
+  BOUNDARY_ARGS+=(-P "$PROFILE")
   POLICY_ARGS+=(-P "$PROFILE")
 fi
 
+"$SCRIPT_DIR/update-cf-execution-policy.sh" "${BOUNDARY_ARGS[@]}"
 "$SCRIPT_DIR/update-cf-execution-policy.sh" "${POLICY_ARGS[@]}"
 
 # ------------------------------------------------------------------
