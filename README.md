@@ -38,7 +38,7 @@ import time inside Lambda.
 
 ## Maintaining the template
 
-Two files contain syntax that collides with Jinja2 and must stay fenced:
+Three files contain syntax that collides with Jinja2 and must stay fenced:
 
 - **`Taskfile.yml`** uses Go templating (`{{ "{{" }}.PYTHON{{ "}}" }}`). Everything below
   the `vars:` block is inside `{% raw %}` / `{% endraw %}`. Put new project-specific
@@ -47,6 +47,8 @@ Two files contain syntax that collides with Jinja2 and must stay fenced:
 - **`scripts/update-cf-execution-policy.sh`** contains `${#VERSION_IDS[@]}`. The `{#`
   opens a **Jinja comment**, which swallows content silently rather than erroring, so
   that line is individually fenced.
+- **`.github/workflows/deploy.yml`** uses GitHub's `${{ … }}` expressions, so the
+  whole file is fenced and can't use cookiecutter variables.
 
 Before committing a change, run the tests — they bake the template and assert the result
 is a working project, not just that files exist.
