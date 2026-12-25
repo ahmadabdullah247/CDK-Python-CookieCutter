@@ -62,14 +62,20 @@ tasks:
       - cdk synth
 
   deploy:
-    desc: Deploy the stack
+    desc: Deploy the stage in AWS_STAGE (dev from your machine; CI deploys prod)
+    preconditions:
+      - sh: '[ "$AWS_STAGE" != prod ] || [ "$CI" = true ]'
+        msg: "prod is only deployed by CI. Set AWS_STAGE=dev in .env."
     deps: [synth]
     cmds:
       # --app cdk.out deploys the assembly synth just wrote; without it cdk deploy re-synthesizes
       - cdk deploy --app cdk.out --require-approval never
 
   destroy:
-    desc: Destroy the stack
+    desc: Destroy the dev stack
+    preconditions:
+      - sh: '[ "$AWS_STAGE" != prod ]'
+        msg: "This would destroy prod. Set AWS_STAGE=dev in .env."
     cmds:
       - cdk destroy --force
 

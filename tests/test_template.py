@@ -8,6 +8,7 @@ synth) is marked slow and skipped by default.
 
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -152,12 +153,36 @@ def test_env_is_seeded_but_not_committed(cookies):
         ({"project_name": "9 Lives"}, "module_name would start with a digit"),
         ({"bootstrap_qualifier": "waytoolongqualifier"}, "AWS caps this at 10 chars"),
         ({"aws_account_id": "123"}, "account IDs are 12 digits"),
+        ({"class_prefix": "Geo_Locator"}, "stack names can't have underscores"),
         ({"python_version": "3"}, "needs a minor version to build PYTHON_3_x"),
     ],
 )
 def test_invalid_input_is_rejected(cookies, context, reason):
     result = cookies.bake(extra_context=context)
     assert result.exit_code != 0, f"should have been rejected: {reason}"
+
+
+def _stack_name(project, stage):
+    """The generated config's stack name; a stub dotenv keeps this free of installs."""
+    code = (
+        "import sys, types; "
+        "sys.modules['dotenv'] = types.SimpleNamespace(load_dotenv=lambda: None); "
+        "from infrastructure.config import GeoLocatorConfig as C; "
+        "print(C.from_env().stack_name())"
+    )
+    env = {"AWS_STAGE": stage, "AWS_ACCOUNT_ID": "123456789012", "AWS_REGION": "x"}
+    return subprocess.run(
+        [sys.executable, "-c", code], cwd=project, env=env, capture_output=True, text=True
+    )
+
+
+def test_each_stage_has_its_own_stack(cookies):
+    project = cookies.bake(extra_context={"project_name": "Geo Locator"}).project_path
+
+    assert _stack_name(project, "").stdout.strip() == "GeoLocatorStack-Dev"
+    assert _stack_name(project, "dev").stdout.strip() == "GeoLocatorStack-Dev"
+    assert _stack_name(project, "prod").stdout.strip() == "GeoLocatorStack-Prod"
+    assert "AWS_STAGE must be one of" in _stack_name(project, "Prod").stderr
 
 
 @pytest.mark.slow

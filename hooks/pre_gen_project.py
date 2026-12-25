@@ -31,10 +31,11 @@ if not LAMBDA_NAME.isidentifier() or keyword.iskeyword(LAMBDA_NAME):
         "as a variable name in the stack."
     )
 
-if not CLASS_PREFIX.isidentifier():
+# No underscores: valid in Python, but not in a CloudFormation stack name.
+if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", CLASS_PREFIX):
     errors.append(
-        f"class_prefix {CLASS_PREFIX!r} is not a valid Python identifier; it names "
-        "the stack and config classes."
+        f"class_prefix {CLASS_PREFIX!r} must be letters and digits, starting with a "
+        "letter; it names the stack and the stack and config classes."
     )
 
 # AWS hard-limits the qualifier to 10 alphanumeric characters. Exceeding it fails at
